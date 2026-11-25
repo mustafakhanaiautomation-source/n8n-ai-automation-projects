@@ -15,4 +15,4 @@ Hands on AI agents and automations built with n8n. Each file is an n8n workflow 
 n8n, Groq, Gmail, Google Sheets, Google Drive, YouTube API, WhatsApp Cloud API
 
 ## Contact
-mustafakhan.automation@gmail.com
+mustafakhan.aiautomation@gmail.com

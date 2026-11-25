@@ -1,0 +1,255 @@
+{
+  "name": "AI Clip Namer",
+  "nodes": [
+    {
+      "parameters": {},
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "operation": "search",
+        "searchMethod": "name",
+        "queryString": "",
+        "returnAll": true,
+        "filter": {
+          "folderId": {
+            "__rl": true,
+            "value": "PASTE_FOLDER_ID_HERE",
+            "mode": "id"
+          },
+          "whatToSearch": "files"
+        },
+        "options": {
+          "fields": [
+            "id",
+            "name",
+            "thumbnailLink"
+          ]
+        }
+      },
+      "name": "List Clips",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const MAX = 10; // test with 10 first, then raise\nreturn $input.all()\n  .filter(i => /^clip/i.test(String(i.json.name || '')) && i.json.thumbnailLink)\n  .slice(0, MAX);"
+      },
+      "name": "Pick Clips",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "name": "Loop Over Clips",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const PROMPT = \"You write YouTube titles. Look at this single frame from a video game clip. Write ONE honest, specific title (4 to 9 words, max 70 characters) that describes what is visible, such as the vehicle, place or action. Do not claim it is an official game, trailer or leak. No clickbait words (insane, unbelievable, shocking, must see), no emojis, no quotes, no hashtags. Reply with the title only.\";\nconst out = [];\nfor (const it of $input.all()) {\n  const thumb = String(it.json.thumbnailLink || '').replace(/=s\\d+$/, '=s800');\n  const body = {\n    model: 'qwen/qwen3.8-27b',\n    temperature: 0.7,\n    max_tokens: 600,\n    messages: [{ role: 'user', content: [\n      { type: 'text', text: PROMPT },\n      { type: 'image_url', image_url: { url: thumb } }\n    ] }]\n  };\n  out.push({ json: { id: it.json.id, oldName: it.json.name, body: body } });\n}\nreturn out;"
+      },
+      "name": "Build Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "groqApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {}
+      },
+      "name": "Ask Groq Vision",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        320
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "const src = $('Loop Over Clips').item.json;\nlet title = '';\ntry { title = String($json.choices[0].message.content || ''); } catch (e) {}\ntitle = title.replace(/[\"#*\\n\\r]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 70);\nif (title.length < 8) { return []; }\nconst sd = $getWorkflowStaticData('global');\nsd.used = sd.used || {};\nconst key = title.toLowerCase();\nsd.used[key] = (sd.used[key] || 0) + 1;\nif (sd.used[key] > 1) { title = title.slice(0, 60) + ' - Part ' + sd.used[key]; }\nreturn [{ json: { id: src.id, oldName: src.oldName, newName: title + '.mp4' } }];"
+      },
+      "name": "Make Title",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "operation": "update",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "newUpdatedFileName": "={{ $json.newName }}",
+        "options": {}
+      },
+      "name": "Rename in Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1540,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 3,
+        "unit": "seconds"
+      },
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        320
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "List Clips",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Clips": {
+      "main": [
+        [
+          {
+            "node": "Pick Clips",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Clips": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Clips",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Clips": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Request": {
+      "main": [
+        [
+          {
+            "node": "Ask Groq Vision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Groq Vision": {
+      "main": [
+        [
+          {
+            "node": "Make Title",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Make Title": {
+      "main": [
+        [
+          {
+            "node": "Rename in Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rename in Drive": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Clips",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

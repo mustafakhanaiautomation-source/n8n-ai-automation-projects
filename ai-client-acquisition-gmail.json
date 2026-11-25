@@ -1,0 +1,1888 @@
+{
+  "name": "AI Client Acquisition System (Gmail)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## A) FIND BUSINESSES  (click Execute on 'Start Discovery')\nGoogle Maps via Serper -> new businesses with a website -> sheet ai_leads. Existing businesses are never overwritten. Germany is saved as Skipped_Legal and never emailed.",
+        "height": 110,
+        "width": 1300
+      },
+      "name": "Note A",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -150
+      ]
+    },
+    {
+      "parameters": {},
+      "name": "Start Discovery",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ai_leads"
+        },
+        "options": {}
+      },
+      "name": "Get Existing Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        220,
+        0
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const SEARCHES_PER_RUN = 15;\nconst industries = ['restaurant','cafe','real estate agency','dental clinic','medical clinic','digital marketing agency','law firm','car dealership','hotel','private school','accounting firm'];\nconst cities = [\n {city:'New York',country:'United States',gl:'us'},{city:'Los Angeles',country:'United States',gl:'us'},{city:'Chicago',country:'United States',gl:'us'},{city:'Houston',country:'United States',gl:'us'},{city:'Miami',country:'United States',gl:'us'},\n {city:'London',country:'United Kingdom',gl:'gb'},{city:'Manchester',country:'United Kingdom',gl:'gb'},{city:'Birmingham',country:'United Kingdom',gl:'gb'},\n {city:'Toronto',country:'Canada',gl:'ca'},{city:'Vancouver',country:'Canada',gl:'ca'},\n {city:'Sydney',country:'Australia',gl:'au'},{city:'Melbourne',country:'Australia',gl:'au'},\n {city:'Amsterdam',country:'Netherlands',gl:'nl'},{city:'Rotterdam',country:'Netherlands',gl:'nl'},\n {city:'Paris',country:'France',gl:'fr'},{city:'Lyon',country:'France',gl:'fr'},\n {city:'Berlin',country:'Germany',gl:'de'},{city:'Munich',country:'Germany',gl:'de'}\n];\nconst all = [];\nfor (const i of industries) for (const c of cities) all.push({ q: i + ' in ' + c.city, industry: i, city: c.city, country: c.country, gl: c.gl });\nfor (let k = all.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); const t = all[k]; all[k] = all[j]; all[j] = t; }\nreturn all.slice(0, SEARCHES_PER_RUN).map(x => ({ json: x }));"
+      },
+      "name": "Build Searches",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://google.serper.dev/maps",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ q: $json.q, gl: $json.gl }) }}",
+        "options": {}
+      },
+      "name": "Serper Maps",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Serper"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Countries listed here are saved but NEVER emailed (cold B2B email needs prior consent there).\nconst SKIP_COUNTRIES = ['Germany'];\nconst BAD_SITES = /(facebook\\.com|instagram\\.com|tripadvisor\\.|yelp\\.com|linkedin\\.com|google\\.com|booking\\.com|ubereats|doordash|opentable|twitter\\.com|x\\.com)/i;\nconst existing = new Set($('Get Existing Leads').all().map(i => String(i.json.CID || '')).filter(Boolean));\nconst searches = $('Build Searches').all();\nconst out = [];\nconst seen = new Set();\n$input.all().forEach((it, idx) => {\n  const s = searches[idx] ? searches[idx].json : {};\n  const places = (it.json && it.json.places) || [];\n  for (const p of places) {\n    if (!p.website || BAD_SITES.test(p.website)) continue;\n    const cid = 'c' + String(p.cid || p.placeId || ((p.title || '') + (p.address || '')));\n    if (existing.has(cid) || seen.has(cid)) continue;\n    seen.add(cid);\n    out.push({ json: {\n      CID: cid,\n      Business_Name: p.title || '',\n      Industry: s.industry || '',\n      Country: s.country || '',\n      City: s.city || '',\n      Address: p.address || '',\n      Phone: p.phoneNumber ? \"'\" + p.phoneNumber : '',\n      Website: p.website,\n      Rating: p.rating || '',\n      Reviews: p.ratingCount || '',\n      Status: SKIP_COUNTRIES.includes(s.country) ? 'Skipped_Legal' : 'New'\n    } });\n  }\n});\nreturn out;"
+      },
+      "name": "Clean Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ai_leads"
+        },
+        "operation": "appendOrUpdate",
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "CID"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "Save New Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## B) READ WEBSITES + AI WRITES EMAIL DRAFTS  (click Execute on 'Run Analysis')\nFinds a public email on the website, AI analyses the business and writes a personal email. Nothing is sent. Drafts appear in ai_leads (Subject, Email_Body).",
+        "height": 110,
+        "width": 1300
+      },
+      "name": "Note B",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        330
+      ]
+    },
+    {
+      "parameters": {},
+      "name": "Run Analysis",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 3
+            }
+          ]
+        }
+      },
+      "name": "Every 3 hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        580
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ai_leads"
+        },
+        "options": {}
+      },
+      "name": "Get Leads B",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        220,
+        520
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const LIMIT = 10; // businesses analysed per run\nconst rows = $input.all().map(i => i.json).filter(r => r.CID && r.Status === 'New' && r.Website);\nreturn rows.slice(0, LIMIT).map(r => ({ json: r }));"
+      },
+      "name": "Pick Pending",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "name": "Loop Over Sites",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        660,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $json;\nlet u = String(r.Website || '').trim();\nif (!/^https?:\\/\\//i.test(u)) u = 'https://' + u;\nconst m = u.match(/^https?:\\/\\/[^\\/?#]+/i);\nconst origin = m ? m[0] : u;\nreturn { json: Object.assign({}, r, { home: origin, contact: origin + '/contact' }) };",
+        "mode": "runOnceForEachItem"
+      },
+      "name": "Prepare URLs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        580
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.home }}",
+        "options": {
+          "timeout": 15000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "name": "Fetch Homepage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        580
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Prepare URLs').item.json.contact }}",
+        "options": {
+          "timeout": 15000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "name": "Fetch Contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        580
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const biz = $('Prepare URLs').item.json;\nconst home = $('Fetch Homepage').item.json;\nconst contact = $json;\nconst h = typeof home.data === 'string' ? home.data : '';\nconst c = typeof contact.data === 'string' ? contact.data : '';\nconst raw = (h + ' ' + c).replace(/&#64;|\\[at\\]|\\(at\\)/gi, '@');\nconst domain = String(biz.home || '').replace(/^https?:\\/\\/(www\\.)?/i, '').split('/')[0].toLowerCase();\nconst found = new Set();\nconst re = /[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}/g;\nfor (const m of (raw.match(re) || [])) {\n  const e = m.toLowerCase();\n  if (/\\.(png|jpe?g|gif|svg|webp|css|js|woff2?)$/.test(e)) continue;\n  if (/(sentry|wixpress|example\\.|domain\\.|yourname|your@|email@|user@|name@|@2x|u003e)/.test(e)) continue;\n  found.add(e);\n}\nconst list = Array.from(found);\nconst roleRe = /^(info|contact|hello|hi|office|enquiries|enquiry|admin|sales|reception|bookings|booking|reservations|team|support|mail)@/;\nconst email = list.find(e => e.endsWith('@' + domain) || e.endsWith('.' + domain)) || list.find(e => roleRe.test(e)) || '';\nconst text = (h + ' ' + c)\n  .replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')\n  .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')\n  .replace(/\\s+/g, ' ').trim().slice(0, 3500);\nreturn { json: Object.assign({}, biz, { Email: email, site_text: text, site_ok: text.length > 80 }) };",
+        "mode": "runOnceForEachItem"
+      },
+      "name": "Extract",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        580
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "b1",
+              "leftValue": "={{ $json.Email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Has Email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        580
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $json;\nconst prompt = 'Business: ' + r.Business_Name + '\\n' +\n  'Industry searched: ' + r.Industry + '\\n' +\n  'Location: ' + r.City + ', ' + r.Country + '\\n' +\n  'Website: ' + r.Website + '\\n\\n' +\n  'Website text (may be incomplete):\\n\"\"\"' + r.site_text + '\"\"\"\\n\\n' +\n  'Return ONLY a JSON object with exactly these keys:\\n' +\n  '\"analysis\": 2-3 sentences. What this business does (only from the website text) and which repetitive tasks (inquiries, bookings, orders, follow-ups, reporting) could be automated.\\n' +\n  '\"recommended_agent\": the ONE best-fit solution, short name (example: WhatsApp booking agent).\\n' +\n  '\"lead_score\": integer 0-100. 80+ = active business with obvious repetitive tasks, 50-79 = moderate fit, below 50 = weak fit.\\n' +\n  '\"subject\": under 8 words, specific to this business, no spam words, no emojis.\\n' +\n  '\"email_body\": plain text, 100-150 words. Start with Hello and the business name team. One specific observation from their website. Recommend the solution and say how it would help them. Mention complete A-to-Z setup, 7-day free trial, free support, optional hosting on Mustafa VPS or on their own server. Include the line: Short demo: [DEMO_VIDEO_LINK]. Invite them to reply with their requirements. End with Best regards, only. Do NOT add a name, address or unsubscribe text, they are added automatically.';\nreturn { json: Object.assign({}, r, { prompt }) };",
+        "mode": "runOnceForEachItem"
+      },
+      "name": "Build Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.prompt }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You write cold outreach emails for Mustafa Khan. Mustafa Khan is an AI Automation Specialist based in Mardan, Pakistan. He builds custom AI agents and complete business automation: WhatsApp AI agents, AI voice agents, AI customer support agents, AI sales agents, lead generation automation, CRM automation, email automation, AI SEO agents, social media automation, appointment and booking agents, e-commerce automation, restaurant order management agents, custom business workflow automation and API integrations. He does complete A-to-Z development, installation, configuration and deployment. Offers: 7-day free trial, free support, optional hosting on Mustafa's VPS, or the client can deploy on their own server.\nRULES: Use only facts found in the website text provided. Never invent claims, numbers, names, awards, customers or results. If the website text is thin, stay general and honest. Natural human English, short sentences, no hype, no emojis, no exclamation marks. Never promise guaranteed results. Output only valid JSON, nothing else."
+            }
+          ]
+        }
+      },
+      "name": "Write Email Draft",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        2200,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {
+          "temperature": 0.4
+        }
+      },
+      "name": "Groq Model A",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        2200,
+        700
+      ],
+      "credentials": {
+        "groqApi": {
+          "id": "",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const biz = $('Build Prompt').item.json;\nlet t = String($json.text || $json.output || '').replace(/```json|```/g, '');\nconst a = t.indexOf('{'), b = t.lastIndexOf('}');\nlet o = null;\ntry { o = JSON.parse(t.slice(a, b + 1)); } catch (e) { o = null; }\nif (!o || !o.subject || !o.email_body) {\n  return { json: { CID: biz.CID, Status: 'AIError', Notes: 'AI output could not be parsed' } };\n}\nreturn { json: {\n  CID: biz.CID,\n  Email: biz.Email,\n  Status: 'Drafted',\n  Lead_Score: o.lead_score || '',\n  Business_Analysis: o.analysis || '',\n  Recommended_Agent: o.recommended_agent || '',\n  Subject: o.subject,\n  Email_Body: o.email_body\n} };",
+        "mode": "runOnceForEachItem"
+      },
+      "name": "Parse AI",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ai_leads"
+        },
+        "operation": "appendOrUpdate",
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "CID"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "Save Draft",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2640,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $json;\nreturn { json: { CID: r.CID, Status: r.site_ok ? 'NoEmail' : 'SiteUnreachable' } };",
+        "mode": "runOnceForEachItem"
+      },
+      "name": "Mark NoEmail",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ai_leads"
+        },
+        "operation": "appendOrUpdate",
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "CID"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "Save NoEmail",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2200,
+        880
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## C) SEND APPROVED EMAILS  (Gmail)\nOnly rows where Approval = Approved are sent. Daily limit, suppression list and duplicate check are enforced in 'Pick Approved'. Set DEMO_VIDEO_URL there first.",
+        "height": 110,
+        "width": 1300
+      },
+      "name": "Note C",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        1060
+      ]
+    },
+    {
+      "parameters": {},
+      "name": "Send Approved Now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        1190
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "name": "Hourly Send",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        1310
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ai_suppression"
+        },
+        "options": {}
+      },
+      "name": "Get Suppression",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        220,
+        1250
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ai_leads"
+        },
+        "options": {}
+      },
+      "name": "Get Leads C",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        1250
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- CONFIG: change these ----\nconst DAILY_LIMIT = 15;        // max emails per day (keep low to protect your Gmail)\nconst PER_RUN = 3;             // max emails per run (hourly run => spread through the day)\nconst SKIP_COUNTRIES = ['Germany'];\nconst DEMO_VIDEO_URL = 'PUT_YOUR_DEMO_VIDEO_LINK_HERE';\nconst SENDER_NAME = 'Mustafa Khan';\nconst SENDER_TITLE = 'AI Automation Specialist';\nconst ADDRESS = 'SAFEKEY, Mardan, KPK, Pakistan';\n// ------------------------------\nif (DEMO_VIDEO_URL.indexOf('PUT_') === 0) throw new Error('Set DEMO_VIDEO_URL in the Pick Approved node first.');\nconst today = new Date().toISOString().slice(0, 10);\nconst rows = $input.all().map(i => i.json).filter(r => r.CID);\nconst suppressed = new Set($('Get Suppression').all().map(i => String(i.json.Email || '').toLowerCase()).filter(Boolean));\nconst sentToday = rows.filter(r => String(r.Last_Contact_Date || '').indexOf(today) === 0).length;\nlet room = Math.min(PER_RUN, DAILY_LIMIT - sentToday);\nconst footer = '\\n\\n--\\n' + SENDER_NAME + ' | ' + SENDER_TITLE + '\\n' + ADDRESS + '\\nIf you would rather not hear from me, reply \"unsubscribe\" and I will not contact you again.';\nconst out = [];\nconst used = new Set();\nfor (const r of rows) {\n  if (room <= 0) break;\n  const email = String(r.Email || '').toLowerCase();\n  if (!email || suppressed.has(email) || used.has(email)) continue;\n  if (SKIP_COUNTRIES.indexOf(r.Country) >= 0 || r.Status === 'Skipped_Legal') continue;\n  if (r.Reply_Status) continue;\n  let type = '', subject = '', body = '';\n  if (r.Approval === 'Approved' && !r.Email_Status && r.Subject && r.Email_Body) {\n    type = 'first'; subject = r.Subject; body = r.Email_Body;\n  } else if (r.Followup_Approval === 'Approved' && r.Followup_Status === 'Draft' && r.Email_Status === 'Sent' && r.Followup_Draft) {\n    type = 'followup'; subject = 'Re: ' + r.Subject; body = r.Followup_Draft;\n  } else { continue; }\n  body = body.split('[DEMO_VIDEO_LINK]').join(DEMO_VIDEO_URL) + footer;\n  used.add(email);\n  room--;\n  out.push({ json: { CID: r.CID, Business_Name: r.Business_Name, Email: r.Email, Subject: subject, Body: body, type: type } });\n}\nreturn out;"
+      },
+      "name": "Pick Approved",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        1250
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "name": "Loop Over Send",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        880,
+        1250
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.Email }}",
+        "subject": "={{ $json.Subject }}",
+        "emailType": "text",
+        "message": "={{ $json.Body }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "Mustafa Khan"
+        }
+      },
+      "name": "Send Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1100,
+        1310
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $('Loop Over Send').item.json;\nconst ok = !$json.error;\nconst d = new Date().toISOString().slice(0, 10);\nif (j.type === 'first') return { json: { CID: j.CID, Email_Status: ok ? 'Sent' : 'SendFailed', Last_Contact_Date: d } };\nreturn { json: { CID: j.CID, Followup_Status: ok ? 'Sent' : 'SendFailed', Last_Contact_Date: d } };",
+        "mode": "runOnceForEachItem"
+      },
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        1310
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ai_leads"
+        },
+        "operation": "appendOrUpdate",
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "CID"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "Mark Sent",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1540,
+        1310
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 2,
+        "unit": "minutes"
+      },
+      "name": "Wait 2 min",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        1310
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## D) REPLIES  (Gmail Trigger every 5 min)\nOnly replies from businesses you emailed are handled. Unsubscribe -> suppression list. Others -> AI assistant answers in the same email thread; confirmed buyers go to sheet ai_qualified + you get an email.",
+        "height": 110,
+        "width": 1500
+      },
+      "name": "Note D",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        1650
+      ]
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyX",
+              "value": 5,
+              "unit": "minutes"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "readStatus": "unread",
+          "labelIds": [
+            "INBOX"
+          ]
+        },
+        "options": {}
+      },
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        1790
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ai_leads"
+        },
+        "options": {}
+      },
+      "name": "Get Leads D",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        220,
+        1790
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const mails = $('Gmail Trigger').all().map(i => i.json);\nconst byEmail = new Map();\nconst byDomain = new Map();\nconst FREE = /^(gmail|yahoo|outlook|hotmail|icloud|aol|live|proton|protonmail)\\./;\nfor (const i of $input.all()) {\n  const r = i.json;\n  if (!r.CID || r.Email_Status !== 'Sent' || !r.Email) continue;\n  const e = String(r.Email).toLowerCase();\n  byEmail.set(e, r);\n  const d = e.split('@')[1] || '';\n  if (d && !FREE.test(d)) byDomain.set(d, r);\n}\nconst out = [];\nfor (const m of mails) {\n  let from = '';\n  if (m.from && m.from.value && m.from.value[0] && m.from.value[0].address) from = m.from.value[0].address;\n  else { const mm = String(m.From || m.from || '').match(/[\\w.+\\-]+@[\\w.\\-]+/); from = mm ? mm[0] : ''; }\n  from = from.toLowerCase();\n  const subject = String(m.subject || m.Subject || '');\n  if (!from) continue;\n  if (/mailer-daemon|postmaster|no-?reply|donotreply/.test(from)) continue;\n  if (/out of office|automatic reply|auto-?reply|autoreply|undeliverable|delivery status|delivery failure/i.test(subject)) continue;\n  const lead = byEmail.get(from) || byDomain.get(from.split('@')[1] || '');\n  if (!lead) continue;\n  let text = String(m.text || m.snippet || '');\n  text = text.split(/\\nOn .{5,160} wrote:|\\n-{2,}\\s*Original Message|\\n>/i)[0].trim().slice(0, 2000);\n  const unsub = /\\b(unsubscribe|remove me|stop (emailing|sending|contacting)|do not contact|don't contact|take me off)\\b/i.test(text.slice(0, 600));\n  out.push({ json: {\n    id: m.id, threadId: m.threadId, from: from, subject: subject, reply_text: text, unsub: unsub,\n    CID: lead.CID, Business_Name: lead.Business_Name, Email: lead.Email, Country: lead.Country, City: lead.City,\n    Industry: lead.Industry, Website: lead.Website, Business_Analysis: lead.Business_Analysis,\n    Recommended_Agent: lead.Recommended_Agent, Orig_Subject: lead.Subject, Orig_Email: lead.Email_Body,\n    Reply_Status: lead.Reply_Status || ''\n  } });\n}\nreturn out;"
+      },
+      "name": "Match Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        1790
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "d1",
+              "leftValue": "={{ $json.unsub }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Is Unsubscribe?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        1790
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ai_suppression"
+        },
+        "operation": "appendOrUpdate",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Email": "={{ $json.from }}",
+            "Reason": "unsubscribe",
+            "Date": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "Email"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "Add to Suppression",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        900,
+        1700
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ai_leads"
+        },
+        "operation": "appendOrUpdate",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "CID": "={{ $('Match Reply').item.json.CID }}",
+            "Reply_Status": "Unsubscribed",
+            "Last_Reply_At": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "CID"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "Mark Unsubscribed",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        1700
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ai_leads"
+        },
+        "operation": "appendOrUpdate",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "CID": "={{ $('Match Reply').item.json.CID }}",
+            "Reply_Status": "={{ $('Match Reply').item.json.Reply_Status || 'Replied' }}",
+            "Last_Reply_At": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "CID"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "Mark Replied",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        900,
+        1900
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('Match Reply').item.json.reply_text }}",
+        "options": {
+          "systemMessage": "=You are the email assistant of Mustafa Khan, an AI Automation Specialist. You are an AI assistant and you say so honestly if asked. Sign off as: Mustafa Khan's assistant.\n\nCONTEXT: You are replying to {{ $('Match Reply').item.json.Business_Name }} ({{ $('Match Reply').item.json.City }}, {{ $('Match Reply').item.json.Country }}, {{ $('Match Reply').item.json.Website }}). Our analysis of them: {{ $('Match Reply').item.json.Business_Analysis }}. Recommended solution: {{ $('Match Reply').item.json.Recommended_Agent }}.\nOur first email to them was:\n{{ $('Match Reply').item.json.Orig_Email }}\n\nABOUT THE SERVICE (only say these): Mustafa Khan is an AI Automation Specialist based in Mardan, Pakistan. He builds custom AI agents and complete business automation: WhatsApp AI agents, AI voice agents, AI customer support agents, AI sales agents, lead generation automation, CRM automation, email automation, AI SEO agents, social media automation, appointment and booking agents, e-commerce automation, restaurant order management agents, custom business workflow automation and API integrations. He does complete A-to-Z development, installation, configuration and deployment. Offers: 7-day free trial, free support, optional hosting on Mustafa's VPS, or the client can deploy on their own server.\nPRICING: never quote prices. Say Mustafa will share a custom quote after understanding their requirements.\n\nGOAL: answer their questions honestly, understand what they need, and get a clear confirmation that they want to start the 7-day free trial or a call with Mustafa.\nSTYLE: plain-text email reply, 60-120 words, same language the prospect writes in, friendly and professional, one question at a time. No subject line. No address or unsubscribe text.\nNEVER invent features, case studies, numbers or promises. If unsure, say Mustafa will confirm personally.\n\nWHEN THEY CLEARLY CONFIRM (want the trial, want to proceed, want a call, or send requirements to start): if contact name or best time is missing, ask once. Then call save_confirmed_lead, then set_reply_status with Confirmed, then notify_owner. Reply that Mustafa will contact them personally.\nWHEN THEY CLEARLY REFUSE: thank them politely in one short email, call set_reply_status with NotInterested, and do not push."
+        }
+      },
+      "name": "Email Sales Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        1120,
+        1900
+      ]
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "name": "Groq Model B",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        2110
+      ],
+      "credentials": {
+        "groqApi": {
+          "id": "",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ 'mail_' + $('Match Reply').item.json.threadId }}",
+        "contextWindowLength": 12
+      },
+      "name": "Reply Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        1220,
+        2110
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ai_qualified"
+        },
+        "descriptionType": "manual",
+        "toolDescription": "Save a prospect who clearly confirmed they want the free trial, a call, or to proceed.",
+        "operation": "appendOrUpdate",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Email": "={{ $('Match Reply').item.json.from }}",
+            "Business_Name": "={{ $('Match Reply').item.json.Business_Name }}",
+            "Contact_Person": "={{ $fromAI('Contact_Person','Name of the person replying','string') }}",
+            "Country": "={{ $('Match Reply').item.json.Country }}",
+            "City": "={{ $('Match Reply').item.json.City }}",
+            "Industry": "={{ $('Match Reply').item.json.Industry }}",
+            "Website": "={{ $('Match Reply').item.json.Website }}",
+            "Requirements": "={{ $fromAI('Requirements','What they need, in a few words','string') }}",
+            "Agent_Interest": "={{ $fromAI('Agent_Interest','Which AI agent or service they are interested in','string') }}",
+            "Preferred_Time": "={{ $fromAI('Preferred_Time','Best time or way to contact them, or unknown','string') }}",
+            "Status": "Confirmed",
+            "Date": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "Email"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "save_confirmed_lead",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.5,
+      "position": [
+        1400,
+        2110
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ai_leads"
+        },
+        "descriptionType": "manual",
+        "toolDescription": "Set the reply status of this prospect. Use Confirmed when they confirm, NotInterested when they refuse.",
+        "operation": "appendOrUpdate",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "CID": "={{ $('Match Reply').item.json.CID }}",
+            "Reply_Status": "={{ $fromAI('Reply_Status','Either Confirmed or NotInterested','string') }}"
+          },
+          "matchingColumns": [
+            "CID"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "set_reply_status",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.5,
+      "position": [
+        1580,
+        2110
+      ]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Email the owner when a prospect confirmed. Include business, contact person, country, city, email, requirements, preferred time.",
+        "sendTo": "your-email@example.com",
+        "subject": "={{ $fromAI('Subject','Email subject like NEW CONFIRMED CLIENT: business name','string') }}",
+        "emailType": "text",
+        "message": "={{ $fromAI('Message','Full details of the confirmed prospect','string') }}",
+        "options": {}
+      },
+      "name": "notify_owner",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.1,
+      "position": [
+        1760,
+        2110
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "reply",
+        "messageId": "={{ $('Match Reply').item.json.id }}",
+        "emailType": "text",
+        "message": "={{ $json.output }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "name": "Reply in Gmail",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1400,
+        1900
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## E) FOLLOW-UP DRAFTS (after 5 days with no reply)\nAI writes a short follow-up into Followup_Draft. To send it set Followup_Approval = Approved; section C sends it.",
+        "height": 90,
+        "width": 1300
+      },
+      "name": "Note E",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        2330
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 10
+            }
+          ]
+        }
+      },
+      "name": "Daily Follow-up Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        2470
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {},
+      "name": "Run Follow-ups",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        2590
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ai_leads"
+        },
+        "options": {}
+      },
+      "name": "Get Leads E",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        220,
+        2530
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const AFTER_DAYS = 5;\nconst LIMIT = 10;\nconst cutoff = Date.now() - AFTER_DAYS * 86400000;\nconst rows = $input.all().map(i => i.json).filter(r =>\n  r.CID && r.Email_Status === 'Sent' && !r.Reply_Status && !r.Followup_Status &&\n  r.Last_Contact_Date && Date.parse(r.Last_Contact_Date) < cutoff);\nreturn rows.slice(0, LIMIT).map(r => ({ json: r }));"
+      },
+      "name": "Pick Followups",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        2530
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "name": "Loop Over Followups",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        660,
+        2530
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $json;\nconst prompt = 'Business: ' + r.Business_Name + ' (' + r.City + ', ' + r.Country + ')\\n' +\n  'Recommended solution: ' + r.Recommended_Agent + '\\n' +\n  'Analysis: ' + r.Business_Analysis + '\\n' +\n  'Original email subject: ' + r.Subject + '\\n' +\n  'Original email:\\n\"\"\"' + r.Email_Body + '\"\"\"\\n\\n' +\n  'No reply came in ' + 5 + ' days. Write a short, polite follow-up email (50-80 words, plain text). Do not repeat the whole first email. Add one new useful point, mention the 7-day free trial once, include the line: Short demo: [DEMO_VIDEO_LINK]. No pressure, no guilt. End with Best regards, only (signature and unsubscribe text are added automatically).\\n' +\n  'Return ONLY a JSON object: {\"followup\": \"<email body>\"}';\nreturn { json: Object.assign({}, r, { prompt }) };",
+        "mode": "runOnceForEachItem"
+      },
+      "name": "Build Followup Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        2590
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.prompt }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You write cold outreach emails for Mustafa Khan. Mustafa Khan is an AI Automation Specialist based in Mardan, Pakistan. He builds custom AI agents and complete business automation: WhatsApp AI agents, AI voice agents, AI customer support agents, AI sales agents, lead generation automation, CRM automation, email automation, AI SEO agents, social media automation, appointment and booking agents, e-commerce automation, restaurant order management agents, custom business workflow automation and API integrations. He does complete A-to-Z development, installation, configuration and deployment. Offers: 7-day free trial, free support, optional hosting on Mustafa's VPS, or the client can deploy on their own server.\nRULES: Use only facts found in the website text provided. Never invent claims, numbers, names, awards, customers or results. If the website text is thin, stay general and honest. Natural human English, short sentences, no hype, no emojis, no exclamation marks. Never promise guaranteed results. Output only valid JSON, nothing else."
+            }
+          ]
+        }
+      },
+      "name": "Write Followup",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        1100,
+        2590
+      ]
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {
+          "temperature": 0.4
+        }
+      },
+      "name": "Groq Model C",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        2790
+      ],
+      "credentials": {
+        "groqApi": {
+          "id": "",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const biz = $('Build Followup Prompt').item.json;\nlet t = String($json.text || $json.output || '').replace(/```json|```/g, '');\nconst a = t.indexOf('{'), b = t.lastIndexOf('}');\nlet o = null;\ntry { o = JSON.parse(t.slice(a, b + 1)); } catch (e) { o = null; }\nif (!o || !o.followup) return { json: { CID: biz.CID, Followup_Status: 'AIError' } };\nreturn { json: { CID: biz.CID, Followup_Draft: o.followup, Followup_Status: 'Draft' } };",
+        "mode": "runOnceForEachItem"
+      },
+      "name": "Parse Followup",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        2590
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ai_leads"
+        },
+        "operation": "appendOrUpdate",
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "CID"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "Save Followup",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1540,
+        2590
+      ]
+    }
+  ],
+  "connections": {
+    "Start Discovery": {
+      "main": [
+        [
+          {
+            "node": "Get Existing Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Existing Leads": {
+      "main": [
+        [
+          {
+            "node": "Build Searches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Searches": {
+      "main": [
+        [
+          {
+            "node": "Serper Maps",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Serper Maps": {
+      "main": [
+        [
+          {
+            "node": "Clean Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean Results": {
+      "main": [
+        [
+          {
+            "node": "Save New Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Analysis": {
+      "main": [
+        [
+          {
+            "node": "Get Leads B",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every 3 hours": {
+      "main": [
+        [
+          {
+            "node": "Get Leads B",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Leads B": {
+      "main": [
+        [
+          {
+            "node": "Pick Pending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Pending": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Sites",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Sites": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Prepare URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare URLs": {
+      "main": [
+        [
+          {
+            "node": "Fetch Homepage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Homepage": {
+      "main": [
+        [
+          {
+            "node": "Fetch Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Contact": {
+      "main": [
+        [
+          {
+            "node": "Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract": {
+      "main": [
+        [
+          {
+            "node": "Has Email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Email?": {
+      "main": [
+        [
+          {
+            "node": "Build Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark NoEmail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Prompt": {
+      "main": [
+        [
+          {
+            "node": "Write Email Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Email Draft": {
+      "main": [
+        [
+          {
+            "node": "Parse AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI": {
+      "main": [
+        [
+          {
+            "node": "Save Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Draft": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Sites",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark NoEmail": {
+      "main": [
+        [
+          {
+            "node": "Save NoEmail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save NoEmail": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Sites",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Model A": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Write Email Draft",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Approved Now": {
+      "main": [
+        [
+          {
+            "node": "Get Suppression",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hourly Send": {
+      "main": [
+        [
+          {
+            "node": "Get Suppression",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Suppression": {
+      "main": [
+        [
+          {
+            "node": "Get Leads C",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Leads C": {
+      "main": [
+        [
+          {
+            "node": "Pick Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Approved": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Send": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Send Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result": {
+      "main": [
+        [
+          {
+            "node": "Mark Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Sent": {
+      "main": [
+        [
+          {
+            "node": "Wait 2 min",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 2 min": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Leads D",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Leads D": {
+      "main": [
+        [
+          {
+            "node": "Match Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match Reply": {
+      "main": [
+        [
+          {
+            "node": "Is Unsubscribe?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add to Suppression": {
+      "main": [
+        [
+          {
+            "node": "Mark Unsubscribed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Replied": {
+      "main": [
+        [
+          {
+            "node": "Email Sales Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Sales Agent": {
+      "main": [
+        [
+          {
+            "node": "Reply in Gmail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Unsubscribe?": {
+      "main": [
+        [
+          {
+            "node": "Add to Suppression",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Replied",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Model B": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Email Sales Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Email Sales Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "save_confirmed_lead": {
+      "ai_tool": [
+        [
+          {
+            "node": "Email Sales Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "set_reply_status": {
+      "ai_tool": [
+        [
+          {
+            "node": "Email Sales Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "notify_owner": {
+      "ai_tool": [
+        [
+          {
+            "node": "Email Sales Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Follow-up Check": {
+      "main": [
+        [
+          {
+            "node": "Get Leads E",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Follow-ups": {
+      "main": [
+        [
+          {
+            "node": "Get Leads E",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Leads E": {
+      "main": [
+        [
+          {
+            "node": "Pick Followups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Followups": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Followups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Followups": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Build Followup Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Followup Prompt": {
+      "main": [
+        [
+          {
+            "node": "Write Followup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Followup": {
+      "main": [
+        [
+          {
+            "node": "Parse Followup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Followup": {
+      "main": [
+        [
+          {
+            "node": "Save Followup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Followup": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Followups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Model C": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Write Followup",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi"
+  }
+}

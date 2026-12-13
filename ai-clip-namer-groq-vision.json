@@ -99,7 +99,7 @@
       ],
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 5000
+      "waitBetweenTries": 3000
     },
     {
       "parameters": {

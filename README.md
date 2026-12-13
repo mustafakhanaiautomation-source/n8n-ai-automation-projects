@@ -10,9 +10,17 @@ Hands on AI agents and automations built with n8n. Each file is an n8n workflow 
 | website-ai-chatbot-agent.json | Website chat agent that answers visitor questions and captures leads |
 | youtube-upload-agent.json | Scheduled YouTube uploads from Google Drive folders with a daily limit |
 | ai-clip-namer-groq-vision.json | Reads a frame from each video clip with a vision model and writes an honest title |
+| restaurant-ai-whatsapp-and-calls.json | Restaurant order agent for WhatsApp text and voice messages plus phone calls through Vapi, saving orders to Google Sheets |
+| error-alert-workflow.json | Sends an email when another workflow fails |
+
+## Setup and security
+- Connect your own accounts and replace every placeholder before activating
+- Website chatbot: set Allowed Origins to your website address
+- Vapi webhook: create a Header Auth credential and send the same header from Vapi
+- Error alerts: import error-alert-workflow.json, then select it as the Error Workflow in the settings of each workflow
 
 ## Tools
-n8n, Groq, Gmail, Google Sheets, Google Drive, YouTube API, WhatsApp Cloud API
+n8n, Groq, Gmail, Google Sheets, Google Drive, YouTube API, WhatsApp Cloud API, Vapi, ElevenLabs
 
 ## Contact
 mustafakhan.aiautomation@gmail.com

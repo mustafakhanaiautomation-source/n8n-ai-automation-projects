@@ -19,6 +19,9 @@ Hands on AI agents and automations built with n8n. Each file is an n8n workflow 
 - Vapi webhook: create a Header Auth credential and send the same header from Vapi
 - Error alerts: import error-alert-workflow.json, then select it as the Error Workflow in the settings of each workflow
 
+## Security
+See [SECURITY.md](SECURITY.md) for production hardening steps covering n8n credentials, website chat, Vapi webhooks, WhatsApp, data retention, and repository hygiene. Workflow exports do not configure live account secrets or infrastructure settings.
+
 ## Tools
 n8n, Groq, Gmail, Google Sheets, Google Drive, YouTube API, WhatsApp Cloud API, Vapi, ElevenLabs
 
